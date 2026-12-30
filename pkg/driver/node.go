@@ -55,6 +55,7 @@ type nodeServer struct {
 	mounter           mount.Interface
 	maxVolumesPerNode int64
 	nodeName          string
+	nodeZoneID        string
 	volumeLocks       *util.VolumeLocks
 }
 
@@ -69,6 +70,7 @@ func NewNodeServer(connector cloud.Interface, mounter mount.Interface, options *
 		mounter:           mounter,
 		maxVolumesPerNode: options.VolumeAttachLimit,
 		nodeName:          options.NodeName,
+		nodeZoneID:        options.NodeZoneID,
 		volumeLocks:       util.NewVolumeLocks(),
 	}
 }
@@ -490,9 +492,9 @@ func (ns *nodeServer) NodeGetInfo(ctx context.Context, req *csi.NodeGetInfoReque
 		return nil, status.Error(codes.Internal, "Missing node name")
 	}
 
-	vm, err := ns.connector.GetNodeInfo(ctx, ns.nodeName)
+	vm, err := ns.nodeInfo(ctx)
 	if err != nil {
-		return nil, status.Error(codes.Internal, err.Error())
+		return nil, err
 	}
 	if vm.ID == "" {
 		return nil, status.Error(codes.Internal, "Node with no ID")
@@ -568,13 +570,15 @@ func (ns *nodeServer) NodeExpandVolume(ctx context.Context, req *csi.NodeExpandV
 	}
 	defer ns.volumeLocks.Release(volumeID)
 
-	_, err := ns.connector.GetVolumeByID(ctx, volumeID)
-	if err != nil {
-		if errors.Is(err, cloud.ErrNotFound) {
-			return nil, status.Error(codes.NotFound, fmt.Sprintf("Volume with ID %s not found", volumeID))
-		}
+	// Without a connector (--node-zone-id), a volume that is gone has no device, and GetDevicePath reports it.
+	if ns.connector != nil {
+		if _, err := ns.connector.GetVolumeByID(ctx, volumeID); err != nil {
+			if errors.Is(err, cloud.ErrNotFound) {
+				return nil, status.Error(codes.NotFound, fmt.Sprintf("Volume with ID %s not found", volumeID))
+			}
 
-		return nil, status.Error(codes.Internal, fmt.Sprintf("NodeExpandVolume failed with error %v", err))
+			return nil, status.Error(codes.Internal, fmt.Sprintf("NodeExpandVolume failed with error %v", err))
+		}
 	}
 
 	devicePath, err := ns.mounter.GetDevicePath(ctx, volumeID)
@@ -699,4 +703,24 @@ func (ns *nodeServer) NodeGetCapabilities(_ context.Context, _ *csi.NodeGetCapab
 	}
 
 	return resp, nil
+}
+
+// nodeInfo finds the node's VM. With a zone ID configured it reads the VM ID from metadata only, and fails rather
+// than fall back to the CloudStack API, which has no credentials in that mode.
+func (ns *nodeServer) nodeInfo(ctx context.Context) (*cloud.VM, error) {
+	if ns.nodeZoneID != "" {
+		id := cloud.MetadataInstanceID(ctx)
+		if id == "" {
+			return nil, status.Error(codes.Internal, "VM ID not found in NODE_ID, cloud-init or ignition metadata")
+		}
+
+		return &cloud.VM{ID: id, ZoneID: ns.nodeZoneID}, nil
+	}
+
+	vm, err := ns.connector.GetNodeInfo(ctx, ns.nodeName)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+
+	return vm, nil
 }

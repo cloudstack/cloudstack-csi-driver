@@ -57,6 +57,16 @@ kubectl create secret generic \
 If you have also deployed the [CloudStack Kubernetes Provider](https://github.com/apache/cloudstack-kubernetes-provider),
 you may use the same secret for both tools.
 
+#### Node plugin without CloudStack credentials
+
+The node plugin calls the CloudStack API only to find its zone and to check
+a volume before expanding it. To keep CloudStack credentials off the nodes,
+start the node plugin with `--node-zone-id=<zone UUID>` and without
+`--cloudstackconfig`. It then reads the VM ID from the `NODE_ID` environment
+variable, cloud-init or ignition metadata, uses the given zone, and never calls
+the CloudStack API. The controller still needs the credentials. The flag is
+accepted only in `node` mode.
+
 ### Deployment
 
 ```

@@ -46,6 +46,10 @@ type Options struct {
 	// in CSINode objects. It is similar to https://kubernetes.io/docs/concepts/storage/storage-limits/#custom-limits
 	// which allowed administrators to specify custom volume limits by configuring the kube-scheduler.
 	VolumeAttachLimit int64
+
+	// NodeZoneID is the CloudStack zone ID of the node. When set, node mode takes the VM ID from metadata only and
+	// makes no CloudStack API call, so it needs no CloudStack configuration.
+	NodeZoneID string
 }
 
 func (o *Options) AddFlags(f *flag.FlagSet) {
@@ -57,6 +61,7 @@ func (o *Options) AddFlags(f *flag.FlagSet) {
 	if o.Mode == AllMode || o.Mode == NodeMode {
 		f.StringVar(&o.NodeName, "node-name", "", "Node name used to look up instance ID in case metadata lookup fails")
 		f.Int64Var(&o.VolumeAttachLimit, "volume-attach-limit", DefaultMaxVolAttachLimit, "Value for the maximum number of volumes attachable per node.")
+		f.StringVar(&o.NodeZoneID, "node-zone-id", "", "CloudStack zone ID of the node. With it, the node takes its VM ID from metadata only and calls no CloudStack API")
 	}
 }
 
@@ -65,6 +70,9 @@ func (o *Options) Validate() error {
 		if o.VolumeAttachLimit < 1 || o.VolumeAttachLimit > 256 {
 			return errors.New("invalid --volume-attach-limit specified, allowed range is 1 to 256")
 		}
+	}
+	if o.NodeZoneID != "" && o.Mode != NodeMode {
+		return errors.New("--node-zone-id is only valid in node mode")
 	}
 
 	return nil
