@@ -39,6 +39,12 @@ const (
 // metadataInstanceID tries to find the instance ID from either the environment variable NODE_ID,
 // or cloud-init or ignition metadata. Returns empty string if not found in any of these sources.
 func (c *client) metadataInstanceID(ctx context.Context) string {
+	return MetadataInstanceID(ctx)
+}
+
+// MetadataInstanceID returns the VM ID from the NODE_ID environment variable, or from cloud-init or ignition
+// metadata, without calling the CloudStack API. Returns an empty string if not found in any of these sources.
+func MetadataInstanceID(ctx context.Context) string {
 	logger := klog.FromContext(ctx)
 	logger.V(4).Info("Attempting to retrieve metadata from envvar NODE_ID")
 
@@ -53,7 +59,7 @@ func (c *client) metadataInstanceID(ctx context.Context) string {
 	logger.V(4).Info("Environment variable NODE_ID not found, trying with cloud-init")
 	if _, err := os.Stat(cloudInitInstanceFilePath); err == nil {
 		logger.V(4).Info("File " + cloudInitInstanceFilePath + " exists")
-		ciData, err := c.readCloudInit(ctx, cloudInitInstanceFilePath)
+		ciData, err := readCloudInit(ctx, cloudInitInstanceFilePath)
 		if err != nil {
 			logger.Error(err, "Cannot read cloud-init instance data")
 		} else if ciData.V1.InstanceID != "" {
@@ -72,7 +78,7 @@ func (c *client) metadataInstanceID(ctx context.Context) string {
 	logger.V(4).Info("Trying with ignition")
 	if _, err := os.Stat(ignitionMetadataFilePath); err == nil {
 		logger.V(4).Info("File " + ignitionMetadataFilePath + " exists")
-		instanceID, err := c.readIgnition(ctx, ignitionMetadataFilePath)
+		instanceID, err := readIgnition(ctx, ignitionMetadataFilePath)
 		if err != nil {
 			logger.Error(err, "Cannot read ignition metadata")
 		} else if instanceID != "" {
@@ -102,7 +108,7 @@ type cloudInitV1 struct {
 	Zone       string `json:"availability_zone"`
 }
 
-func (c *client) readCloudInit(ctx context.Context, instanceFilePath string) (*cloudInitInstanceData, error) {
+func readCloudInit(ctx context.Context, instanceFilePath string) (*cloudInitInstanceData, error) {
 	logger := klog.FromContext(ctx)
 
 	b, err := os.ReadFile(instanceFilePath)
@@ -130,7 +136,7 @@ func (c *client) readCloudInit(ctx context.Context, instanceFilePath string) (*c
 }
 
 // readIgnition reads the ignition metadata file and returns the instance ID, or empty string if not found.
-func (c *client) readIgnition(ctx context.Context, instanceFilePath string) (string, error) {
+func readIgnition(ctx context.Context, instanceFilePath string) (string, error) {
 	logger := klog.FromContext(ctx)
 
 	f, err := os.Open(instanceFilePath)

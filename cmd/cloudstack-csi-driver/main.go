@@ -103,16 +103,21 @@ func main() {
 		os.Exit(0)
 	}
 
-	// Setup cloud connector.
-	config, err := cloud.ReadConfig(options.CloudStackConfig)
-	if err != nil {
-		logger.Error(err, "Cannot read CloudStack configuration")
-		klog.FlushAndExit(klog.ExitFlushTimeout, 1)
-	}
-	logger.Info("Successfully read CloudStack configuration", "cloudstackconfig", options.CloudStackConfig)
-
 	ctx := klog.NewContext(context.Background(), logger)
-	csConnector := cloud.New(config)
+
+	// Setup cloud connector. A node with --node-zone-id calls no CloudStack API, so it needs no configuration.
+	var csConnector cloud.Interface
+	if options.NodeZoneID == "" {
+		config, err := cloud.ReadConfig(options.CloudStackConfig)
+		if err != nil {
+			logger.Error(err, "Cannot read CloudStack configuration")
+			klog.FlushAndExit(klog.ExitFlushTimeout, 1)
+		}
+		logger.Info("Successfully read CloudStack configuration", "cloudstackconfig", options.CloudStackConfig)
+		csConnector = cloud.New(config)
+	} else {
+		logger.Info("Node zone ID set, the CloudStack API is not used", "zoneID", options.NodeZoneID)
+	}
 
 	d, err := driver.New(ctx, csConnector, &options, nil)
 	if err != nil {
